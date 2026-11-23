@@ -75,7 +75,7 @@
           });
           const data = await res.json();
           if (data && data.authenticated) {
-            window.location.replace('index.html');
+            window.location.replace('/admin/index.html');
           }
         } catch (e) {
           // Token expired or server unreachable, stay on login
@@ -133,7 +133,7 @@
             sessionStorage.setItem('bhami_admin_user', result.username || 'Owner');
             submitBtn.innerHTML = '<i class="fa-solid fa-circle-check"></i> Authorized! Loading...';
             setTimeout(() => {
-              window.location.replace('index.html');
+              window.location.replace('/admin/index.html');
             }, 300);
           } else {
             errorMsg.textContent = result.error || 'Authentication failed. Please verify your credentials.';

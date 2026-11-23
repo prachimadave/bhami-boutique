@@ -42,7 +42,7 @@
 
   async function verifySession() {
     if (!authToken) {
-      window.location.replace('login.html');
+      window.location.replace('/admin/login.html');
       return false;
     }
 
@@ -67,7 +67,7 @@
     } catch (e) {
       sessionStorage.removeItem('bhami_admin_token');
       sessionStorage.removeItem('bhami_admin_user');
-      window.location.replace('login.html');
+      window.location.replace('/admin/login.html');
       return false;
     }
   }
@@ -81,7 +81,7 @@
     } catch (e) {}
     sessionStorage.removeItem('bhami_admin_token');
     sessionStorage.removeItem('bhami_admin_user');
-    window.location.replace('login.html');
+    window.location.replace('/admin/login.html');
   }
 
   // ==========================================================================

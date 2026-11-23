@@ -1,0 +1,3 @@
+# Bhami Craft Boutique - Dependencies
+# Pure-Python PostgreSQL driver for Neon cloud database & Vercel serverless deployment
+pg8000>=1.30.0

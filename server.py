@@ -55,83 +55,8 @@ UPLOAD_DIR = os.path.join(BASE_DIR, 'uploads')
 # Ensure upload directory exists
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
-def get_db():
-    conn = sqlite3.connect(DB_FILE, timeout=20)
-    conn.row_factory = sqlite3.Row
-    return conn
-
-def init_db():
-    conn = get_db()
-    c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS orders (
-        id TEXT PRIMARY KEY,
-        type TEXT NOT NULL,
-        title TEXT NOT NULL,
-        customer_name TEXT NOT NULL,
-        customer_phone TEXT NOT NULL,
-        city TEXT,
-        category TEXT,
-        custom_text TEXT,
-        color TEXT,
-        quantity INTEGER DEFAULT 1,
-        event_date TEXT,
-        budget TEXT,
-        instructions TEXT,
-        status TEXT DEFAULT 'Pending',
-        admin_notes TEXT DEFAULT '',
-        reference_images TEXT DEFAULT '[]',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-    )''')
-    
-    c.execute('''CREATE TABLE IF NOT EXISTS enquiries (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        email TEXT,
-        phone TEXT,
-        subject TEXT,
-        message TEXT NOT NULL,
-        status TEXT DEFAULT 'New',
-        admin_notes TEXT DEFAULT '',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-    )''')
-    
-    c.execute('''CREATE TABLE IF NOT EXISTS admin_users (
-        username TEXT PRIMARY KEY,
-        password_hash TEXT NOT NULL,
-        salt TEXT NOT NULL,
-        role TEXT DEFAULT 'Owner',
-        created_at TEXT NOT NULL
-    )''')
-    
-    c.execute('''CREATE TABLE IF NOT EXISTS sessions (
-        token TEXT PRIMARY KEY,
-        username TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        expires_at TEXT NOT NULL
-    )''')
-    
-    # Initialize admin user account (environment variables take precedence if provided)
-    env_user = os.environ.get('ADMIN_USERNAME', '').strip()
-    env_pass = os.environ.get('ADMIN_PASSWORD', '').strip()
-    target_user = env_user if (env_user and env_pass) else 'admin'
-    target_pass = env_pass if (env_user and env_pass) else 'bhami@craft2026'
-
-    c.execute("SELECT username FROM admin_users WHERE LOWER(username) = ?", (target_user.lower(),))
-    if not c.fetchone():
-        salt = secrets.token_hex(16)
-        pw_hash = hash_password(target_pass, salt)
-        now = datetime.now().isoformat()
-        c.execute("INSERT INTO admin_users (username, password_hash, salt, role, created_at) VALUES (?, ?, ?, ?, ?)",
-                  (target_user, pw_hash, salt, 'Owner', now))
-        if env_user and env_pass:
-            print(f"Initialized production admin owner account from environment ({target_user})")
-        else:
-            print("Initialized default demo admin owner account (admin / bhami@craft2026)")
-        
-    conn.commit()
-    conn.close()
+# Import unified database layer (supporting Neon PostgreSQL & local SQLite)
+from database import get_db, init_db, get_db_info
 
 def hash_password(password, salt):
     return hashlib.sha256((password + salt).encode('utf-8')).hexdigest()
@@ -809,6 +734,8 @@ class ThreadingServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 if __name__ == '__main__':
     init_db()
+    db_info = get_db_info()
+    print(f"Database Mode: {db_info['mode']} ({db_info['provider']})", flush=True)
     with ThreadingServer(("", PORT), BoutiqueHandler) as httpd:
         print(f"Bhami Craft Boutique Server running on http://localhost:{PORT}/", flush=True)
         try:
