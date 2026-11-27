@@ -19,7 +19,12 @@ from datetime import datetime
 from urllib.parse import urlparse, parse_qs
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-SQLITE_DB_PATH = os.path.join(BASE_DIR, 'boutique.db')
+
+# In serverless environments (e.g. Vercel) or read-only disks, use /tmp for SQLite
+if os.environ.get('VERCEL') or (os.path.exists('/tmp') and not os.access(BASE_DIR, os.W_OK)):
+    SQLITE_DB_PATH = '/tmp/boutique.db'
+else:
+    SQLITE_DB_PATH = os.path.join(BASE_DIR, 'boutique.db')
 
 def load_dotenv():
     """Loads key-value pairs from .env into os.environ if not already defined"""
@@ -295,22 +300,69 @@ def init_db(conn=None):
         )''')
         
         # Initialize admin user account (environment variables take precedence if provided)
-        env_user = os.environ.get('ADMIN_USERNAME', '').strip()
-        env_pass = os.environ.get('ADMIN_PASSWORD', '').strip()
-        target_user = env_user if (env_user and env_pass) else 'admin'
-        target_pass = env_pass if (env_user and env_pass) else 'bhami@craft2026'
+        env_user = os.environ.get('ADMIN_USERNAME', '').strip() or os.environ.get('DEMO_ADMIN_USERNAME', '').strip()
+        env_pass = os.environ.get('ADMIN_PASSWORD', '').strip() or os.environ.get('DEMO_ADMIN_PASSWORD', '').strip()
+        target_user = env_user or 'admin'
 
         c.execute("SELECT username FROM admin_users WHERE LOWER(username) = ?", (target_user.lower(),))
-        if not c.fetchone():
+        existing_admin = c.fetchone()
+        if not existing_admin:
+            if env_pass:
+                target_pass = env_pass
+                print(f"Initialized admin owner account from environment: '{target_user}'")
+            else:
+                # Generate a secure temporary demo access key if no password is configured in environment
+                target_pass = secrets.token_urlsafe(12)
+                print(f"[DEMO ACCESS] Temporary admin password generated for '{target_user}': {target_pass}")
+                print("[DEMO ACCESS] Tip: Set ADMIN_PASSWORD in environment variables to use your chosen password.")
+
             salt = secrets.token_hex(16)
             pw_hash = hashlib.sha256((target_pass + salt).encode('utf-8')).hexdigest()
             now = datetime.now().isoformat()
             c.execute("INSERT INTO admin_users (username, password_hash, salt, role, created_at) VALUES (?, ?, ?, ?, ?)",
                       (target_user, pw_hash, salt, 'Owner', now))
-            if env_user and env_pass:
-                print(f"Initialized production admin owner account from environment ({target_user})")
-            else:
-                print("Initialized default demo admin owner account (admin / bhami@craft2026)")
+        elif env_pass:
+            salt = secrets.token_hex(16)
+            pw_hash = hashlib.sha256((env_pass + salt).encode('utf-8')).hexdigest()
+            c.execute("UPDATE admin_users SET password_hash = ?, salt = ? WHERE LOWER(username) = ?",
+                      (pw_hash, salt, target_user.lower()))
+
+        # Seed initial sample demo order if orders table is empty
+        c.execute("SELECT COUNT(*) FROM orders")
+        if c.fetchone()[0] == 0:
+            now_iso = datetime.now().isoformat()
+            demo_images = json.dumps([{
+                "id": "ref_demo_1",
+                "name": "Bespoke_Mundavalya_Sample.jpg",
+                "size": 80172,
+                "url": "/images/bhami-bridal-mundavalya.jpg",
+                "dataUrl": "/images/bhami-bridal-mundavalya.jpg"
+            }])
+            c.execute("""INSERT INTO orders (
+                id, type, title, customer_name, customer_phone, city,
+                category, custom_text, color, quantity, event_date, budget,
+                instructions, status, admin_notes, reference_images, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
+                'BCB-DEMO-1001', 'custom', 'Mundavalya - Traditional Marathi Motifs',
+                'Ananya Kulkarni', '98220 12345', 'Pune (Demo)',
+                'Mundavalya', 'Traditional Marathi Motifs', '', 1,
+                datetime.now().strftime('%Y-%m-%d'), '₹150',
+                'Sample demo order: Custom pearl mundavalya with gold zari for wedding ceremony.',
+                'Accepted', 'Sample demo order for demonstration purposes.', demo_images, now_iso, now_iso
+            ))
+
+        # Seed initial sample demo enquiry if enquiries table is empty
+        c.execute("SELECT COUNT(*) FROM enquiries")
+        if c.fetchone()[0] == 0:
+            now_iso = datetime.now().isoformat()
+            c.execute("""INSERT INTO enquiries (
+                id, name, email, phone, subject, message, status, admin_notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", (
+                'ENQ-DEMO-2001', 'Meera Patil', 'meera.patil@example.com', '98220 54321',
+                'Customized Kurti Availability',
+                'Sample demo inquiry: Inquiring about fabric options and stitching timelines for a Paithani motif kurti.',
+                'New', 'Sample demo enquiry.', now_iso, now_iso
+            ))
             
         conn.commit()
     finally:

@@ -41,19 +41,15 @@ LOGIN_ATTEMPTS = {}
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_DURATION_SECONDS = 60 # 60-second cooldown after 5 consecutive failures
 
-# Default demo credentials for local testing and presentation
-# Future production credentials should be configured via environment variables (ADMIN_USERNAME and ADMIN_PASSWORD)
-DEMO_CREDENTIALS = {
-    'admin': 'bhami@craft2026',
-    'admin@bhamicraft.com': 'bhami@craft2026'
-}
-
 PORT = 8000
 DB_FILE = os.path.join(BASE_DIR, 'boutique.db')
 UPLOAD_DIR = os.path.join(BASE_DIR, 'uploads')
 
 # Ensure upload directory exists
-os.makedirs(UPLOAD_DIR, exist_ok=True)
+try:
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+except OSError:
+    pass
 
 # Import unified database layer (supporting Neon PostgreSQL & local SQLite)
 from database import get_db, init_db, get_db_info
@@ -99,9 +95,9 @@ def verify_admin(username, password):
     u_clean = str(username).strip()
     p_clean = str(password)
 
-    # 1. Check production environment variables (takes priority if configured)
-    env_user = os.environ.get('ADMIN_USERNAME', '').strip()
-    env_pass = os.environ.get('ADMIN_PASSWORD', '').strip()
+    # 1. Check production / demo environment variables (takes priority if configured)
+    env_user = os.environ.get('ADMIN_USERNAME', '').strip() or os.environ.get('DEMO_ADMIN_USERNAME', '').strip()
+    env_pass = os.environ.get('ADMIN_PASSWORD', '').strip() or os.environ.get('DEMO_ADMIN_PASSWORD', '').strip()
     env_hash = os.environ.get('ADMIN_PASSWORD_HASH', '').strip()
     env_salt = os.environ.get('ADMIN_SALT', '').strip()
     allow_demo = os.environ.get('ALLOW_DEMO_LOGIN', '').strip().lower()
@@ -116,7 +112,7 @@ def verify_admin(username, password):
                 if secrets.compare_digest(computed_hash, env_hash):
                     return True, env_user
 
-    # 2. Check SQLite database admin_users table
+    # 2. Check SQLite database admin_users table (salted SHA-256 hash)
     u_lower = u_clean.lower()
     try:
         conn = get_db()
@@ -127,21 +123,13 @@ def verify_admin(username, password):
         if row:
             expected_hash = hash_password(p_clean, row['salt'])
             if secrets.compare_digest(row['password_hash'], expected_hash):
-                # Reject demo credentials if demo login is explicitly disallowed in production
-                is_demo_account = (u_lower in DEMO_CREDENTIALS)
-                if not is_demo_account or allow_demo != 'false':
-                    return True, row['username']
+                if allow_demo == 'false' and (not env_user or u_clean.lower() != env_user.lower()):
+                    return False, None
+                return True, row['username']
     except Exception as e:
         print(f"Error verifying admin in database: {e}")
 
-    # 3. Check demo credentials fallback (active in demo mode or unless explicitly disabled)
-    if allow_demo != 'false':
-        if u_lower in DEMO_CREDENTIALS:
-            demo_pw = DEMO_CREDENTIALS[u_lower]
-            if secrets.compare_digest(p_clean, demo_pw):
-                return True, 'admin'
-
-    # 4. Dummy hash calculation on failure (mitigate timing attack)
+    # 3. Dummy hash calculation on failure (mitigate timing attack)
     dummy_salt = 'dummy_timing_mitigation_salt_16'
     _ = hash_password(p_clean, dummy_salt)
 
