@@ -324,8 +324,68 @@ class handler(BaseHTTPRequestHandler):
         query_str = parsed.query or urlparse(self.path).query
         return parsed.path, parse_qs(query_str)
 
+    def serve_static_file(self, rel_path, content_type=None):
+        safe_rel = rel_path.lstrip('/').replace('\\', '/')
+        file_path = os.path.join(ROOT_DIR, safe_rel)
+        if not os.path.abspath(file_path).startswith(ROOT_DIR) or not os.path.isfile(file_path):
+            return self.send_json_response({'error': 'File not found'}, 404)
+
+        if not content_type:
+            content_type, _ = mimetypes.guess_type(file_path)
+            if not content_type:
+                if file_path.endswith('.css'):
+                    content_type = 'text/css; charset=utf-8'
+                elif file_path.endswith('.js'):
+                    content_type = 'application/javascript; charset=utf-8'
+                elif file_path.endswith('.html'):
+                    content_type = 'text/html; charset=utf-8'
+                elif file_path.endswith('.svg'):
+                    content_type = 'image/svg+xml'
+                elif file_path.endswith('.ico'):
+                    content_type = 'image/x-icon'
+                else:
+                    content_type = 'application/octet-stream'
+            elif content_type.startswith('text/') and 'charset' not in content_type:
+                content_type += '; charset=utf-8'
+
+        try:
+            with open(file_path, 'rb') as f:
+                content = f.read()
+            self.send_response(200)
+            self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+            return True
+        except Exception as e:
+            print(f"Error serving static file {rel_path}: {e}")
+            return self.send_json_response({'error': 'Internal server error'}, 500)
+
     def do_GET(self):
         path, query = self.get_parsed_path()
+
+        # Frontend Route: Homepage (Root URL)
+        if path in ('/', '/index.html', ''):
+            return self.serve_static_file('index.html', 'text/html; charset=utf-8')
+
+        # Frontend Route: Categories
+        if path in ('/categories', '/categories/', '/categories/index.html'):
+            return self.serve_static_file('categories/index.html', 'text/html; charset=utf-8')
+
+        # Admin Routes: Login & Dashboard HTML
+        if path in ('/admin/login', '/admin/login/', '/admin/login.html'):
+            return self.serve_static_file('admin/login.html', 'text/html; charset=utf-8')
+
+        if path in ('/admin', '/admin/', '/admin/index.html'):
+            return self.serve_static_file('admin/index.html', 'text/html; charset=utf-8')
+
+        # Static Assets: CSS, JS, Media, Icons
+        if path in ('/style.css', '/script.js', '/favicon.ico', '/favicon.svg') or \
+           path.startswith('/images/') or path.startswith('/admin/') or path.startswith('/uploads/'):
+            safe_rel = path.lstrip('/')
+            file_path = os.path.join(ROOT_DIR, safe_rel)
+            if os.path.isfile(file_path):
+                return self.serve_static_file(safe_rel)
 
         # API: Auth check
         if path == '/api/auth-check':
